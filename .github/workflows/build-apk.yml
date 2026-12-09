@@ -33,18 +33,16 @@ jobs:
         run: ./gradlew assembleRelease
 
       - name: Rename APK
-        run: cp $(find app/build/outputs/apk/ -name "*.apk" | head -1) infralink-tv-1.0.1.apk
+        run: cp $(find app/build/outputs/apk/ -name "*.apk" | head -1) infralink-tv-1.0.2.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: "Infralink TV Android v1.0.1"
+          tag_name: v1.0.2
+          name: "Infralink TV Android v1.0.2"
           body: |
-            ## Infralink TV Android v1.0.1
-            - Fix: User-Agent moderne (Chrome 120) pour passer Cloudflare
-            - Fix: TLS 1.2 activé pour Android 4.4
-            - Fix: Chargement CSS/images sur sites modernes
-          files: infralink-tv-1.0.1.apk
-          draft: false
-          prerelease: false
+            ## Infralink TV Android v1.0.2
+            - Ajout indicateur de chargement
+            - Ajout page d'erreur avec bouton Réessayer
+            - Fix: écran noir au démarrage
+          files: infralink-tv-1.0.2.apk

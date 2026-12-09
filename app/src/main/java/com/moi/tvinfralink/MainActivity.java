@@ -18,26 +18,27 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.EditText;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
 import org.json.JSONArray;
 
-import java.lang.reflect.Method;
-
 public class MainActivity extends AppCompatActivity {
 
     private static final String TARGET_URL = "https://tv.infralink.store";
     private static final String PREFS_NAME = "infralink_creds";
-
-    // User-Agent Chrome 120 moderne pour passer Cloudflare
     private static final String MODERN_UA =
         "Mozilla/5.0 (Linux; Android 9; SM-T510) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
     private WebView webView;
     private View splashView;
+    private View loadingView;
+    private View errorView;
+    private TextView errorMsg;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -50,16 +51,26 @@ public class MainActivity extends AppCompatActivity {
             getWindow().setStatusBarColor(Color.BLACK);
         }
 
-        // Activer TLS 1.2 sur Android 4.4
         enableTls12();
 
         setContentView(R.layout.activity_main);
 
-        splashView = findViewById(R.id.splash);
-        webView = findViewById(R.id.webview);
+        splashView  = findViewById(R.id.splash);
+        loadingView = findViewById(R.id.loading);
+        errorView   = findViewById(R.id.error_view);
+        errorMsg    = findViewById(R.id.error_msg);
+        webView     = findViewById(R.id.webview);
+
+        Button retryBtn = findViewById(R.id.retry_btn);
+        retryBtn.setOnClickListener(v -> {
+            errorView.setVisibility(View.GONE);
+            loadingView.setVisibility(View.VISIBLE);
+            webView.loadUrl(TARGET_URL);
+        });
 
         setupWebView();
 
+        // Cacher splash après 2.3s
         new Handler().postDelayed(() -> {
             splashView.animate().alpha(0f).setDuration(400).withEndAction(() ->
                     splashView.setVisibility(View.GONE));
@@ -70,13 +81,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void enableTls12() {
         try {
-            // Mettre à jour le provider de sécurité Google Play pour TLS 1.2
             Class<?> cls = Class.forName("com.google.android.gms.security.ProviderInstaller");
-            Method m = cls.getMethod("installIfNeeded", Context.class);
+            java.lang.reflect.Method m = cls.getMethod("installIfNeeded", Context.class);
             m.invoke(null, this);
         } catch (Exception ignored) {}
-
-        // Forcer TLS 1.2 via reflection sur le SSLContext
         try {
             javax.net.ssl.SSLContext sc = javax.net.ssl.SSLContext.getInstance("TLSv1.2");
             sc.init(null, null, null);
@@ -94,23 +102,12 @@ public class MainActivity extends AppCompatActivity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setSupportZoom(false);
-
-        // User-Agent moderne pour Cloudflare
         settings.setUserAgentString(MODERN_UA);
-
-        // Activer le cache agressif
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-        // Autoriser contenu mixte HTTP/HTTPS
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         }
-
-        // Autoplay media
-        try {
-            Method m = WebSettings.class.getMethod("setMediaPlaybackRequiresUserGesture", boolean.class);
-            m.invoke(settings, false);
-        } catch (Exception ignored) {}
 
         webView.addJavascriptInterface(new CredBridge(this, webView), "AndroidCred");
         webView.setBackgroundColor(Color.BLACK);
@@ -128,7 +125,14 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                loadingView.setVisibility(View.VISIBLE);
+                errorView.setVisibility(View.GONE);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                loadingView.setVisibility(View.GONE);
                 try {
                     String host = extractHost(url);
                     String[] cred = loadCreds(host);
@@ -142,6 +146,13 @@ public class MainActivity extends AppCompatActivity {
                     }
                 } catch (Exception ignored) {}
                 view.evaluateJavascript(getCredScript(), null);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                loadingView.setVisibility(View.GONE);
+                errorMsg.setText(description + "\n" + failingUrl);
+                errorView.setVisibility(View.VISIBLE);
             }
         });
 
@@ -171,8 +182,7 @@ public class MainActivity extends AppCompatActivity {
                 EditText input = new EditText(MainActivity.this);
                 input.setText(defaultValue);
                 new AlertDialog.Builder(MainActivity.this)
-                        .setMessage(message)
-                        .setView(input)
+                        .setMessage(message).setView(input)
                         .setPositiveButton("OK", (d, w) -> result.confirm(input.getText().toString()))
                         .setNegativeButton("Annuler", (d, w) -> result.cancel())
                         .show();
@@ -200,7 +210,6 @@ public class MainActivity extends AppCompatActivity {
     public class CredBridge {
         private final Context ctx;
         private final WebView wv;
-
         CredBridge(Context ctx, WebView wv) { this.ctx = ctx; this.wv = wv; }
 
         @android.webkit.JavascriptInterface
@@ -211,7 +220,7 @@ public class MainActivity extends AppCompatActivity {
             String msg = user.isEmpty() ? host : user + " sur " + host;
             runOnUiThread(() ->
                     new AlertDialog.Builder(ctx)
-                            .setTitle(isUpdate ? "Mettre à jour le mot de passe ?" : "Enregistrer le mot de passe ?")
+                            .setTitle(isUpdate ? "Mettre à jour ?" : "Enregistrer le mot de passe ?")
                             .setMessage(msg)
                             .setNegativeButton("Pas maintenant", null)
                             .setPositiveButton(isUpdate ? "Mettre à jour" : "Enregistrer",
