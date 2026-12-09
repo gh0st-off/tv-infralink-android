@@ -33,7 +33,9 @@ jobs:
         run: ./gradlew assembleRelease
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release-unsigned.apk infralink-tv-1.0.0.apk
+        run: |
+          find app/build/outputs/apk/ -name "*.apk" | head -5
+          cp $(find app/build/outputs/apk/ -name "*.apk" | head -1) infralink-tv-1.0.0.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
