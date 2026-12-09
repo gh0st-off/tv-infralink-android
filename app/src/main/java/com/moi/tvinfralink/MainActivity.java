@@ -19,19 +19,22 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
 import org.json.JSONArray;
-import org.json.JSONObject;
+
+import java.lang.reflect.Method;
 
 public class MainActivity extends AppCompatActivity {
 
     private static final String TARGET_URL = "https://tv.infralink.store";
     private static final String PREFS_NAME = "infralink_creds";
+
+    // User-Agent Chrome 120 moderne pour passer Cloudflare
+    private static final String MODERN_UA =
+        "Mozilla/5.0 (Linux; Android 9; SM-T510) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
     private WebView webView;
     private View splashView;
@@ -41,12 +44,14 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Plein écran
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_FULLSCREEN);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             getWindow().setStatusBarColor(Color.BLACK);
         }
+
+        // Activer TLS 1.2 sur Android 4.4
+        enableTls12();
 
         setContentView(R.layout.activity_main);
 
@@ -55,7 +60,6 @@ public class MainActivity extends AppCompatActivity {
 
         setupWebView();
 
-        // Cacher le splash après 2.3s
         new Handler().postDelayed(() -> {
             splashView.animate().alpha(0f).setDuration(400).withEndAction(() ->
                     splashView.setVisibility(View.GONE));
@@ -64,30 +68,68 @@ public class MainActivity extends AppCompatActivity {
         webView.loadUrl(TARGET_URL);
     }
 
+    private void enableTls12() {
+        try {
+            // Mettre à jour le provider de sécurité Google Play pour TLS 1.2
+            Class<?> cls = Class.forName("com.google.android.gms.security.ProviderInstaller");
+            Method m = cls.getMethod("installIfNeeded", Context.class);
+            m.invoke(null, this);
+        } catch (Exception ignored) {}
+
+        // Forcer TLS 1.2 via reflection sur le SSLContext
+        try {
+            javax.net.ssl.SSLContext sc = javax.net.ssl.SSLContext.getInstance("TLSv1.2");
+            sc.init(null, null, null);
+            javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(sc.getSocketFactory());
+        } catch (Exception ignored) {}
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void setupWebView() {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAppCacheEnabled(true);
         settings.setAllowFileAccess(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
+        settings.setSupportZoom(false);
+
+        // User-Agent moderne pour Cloudflare
+        settings.setUserAgentString(MODERN_UA);
+
+        // Activer le cache agressif
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        // Autoriser contenu mixte HTTP/HTTPS
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         }
 
+        // Autoplay media
+        try {
+            Method m = WebSettings.class.getMethod("setMediaPlaybackRequiresUserGesture", boolean.class);
+            m.invoke(settings, false);
+        } catch (Exception ignored) {}
+
         webView.addJavascriptInterface(new CredBridge(this, webView), "AndroidCred");
+        webView.setBackgroundColor(Color.BLACK);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-                handler.proceed(); // Accepte les certificats invalides comme l'app iOS
+                handler.proceed();
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                view.loadUrl(url);
+                return true;
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                // Autofill comme l'app iOS
                 try {
                     String host = extractHost(url);
                     String[] cred = loadCreds(host);
@@ -95,14 +137,11 @@ public class MainActivity extends AppCompatActivity {
                         JSONArray arr = new JSONArray();
                         arr.put(cred[0]);
                         arr.put(cred[1]);
-                        String json = arr.toString();
                         view.evaluateJavascript(
-                                "(function(a){ if(window.__ilFill) window.__ilFill(a[0],a[1]); })(" + json + ");",
+                                "(function(a){ if(window.__ilFill) window.__ilFill(a[0],a[1]); })(" + arr + ");",
                                 null);
                     }
                 } catch (Exception ignored) {}
-
-                // Injecter le script de détection/autofill
                 view.evaluateJavascript(getCredScript(), null);
             }
         });
@@ -159,39 +198,32 @@ public class MainActivity extends AppCompatActivity {
                 + "})();";
     }
 
-    // Appelé depuis JavaScript
     public class CredBridge {
         private final Context ctx;
         private final WebView wv;
 
-        CredBridge(Context ctx, WebView wv) {
-            this.ctx = ctx;
-            this.wv = wv;
-        }
+        CredBridge(Context ctx, WebView wv) { this.ctx = ctx; this.wv = wv; }
 
         @android.webkit.JavascriptInterface
         public void onCredential(String user, String pass, String host) {
             String[] existing = loadCreds(host);
             boolean isUpdate = existing != null;
             if (isUpdate && existing[0].equals(user) && existing[1].equals(pass)) return;
-
             String msg = user.isEmpty() ? host : user + " sur " + host;
             runOnUiThread(() ->
                     new AlertDialog.Builder(ctx)
                             .setTitle(isUpdate ? "Mettre à jour le mot de passe ?" : "Enregistrer le mot de passe ?")
                             .setMessage(msg)
                             .setNegativeButton("Pas maintenant", null)
-                            .setPositiveButton(isUpdate ? "Mettre à jour" : "Enregistrer", (d, w) ->
-                                    saveCreds(host, user, pass))
+                            .setPositiveButton(isUpdate ? "Mettre à jour" : "Enregistrer",
+                                    (d, w) -> saveCreds(host, user, pass))
                             .show());
         }
     }
 
     private void saveCreds(String host, String user, String pass) {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                .putString(host + "_u", user)
-                .putString(host + "_p", pass)
-                .apply();
+                .putString(host + "_u", user).putString(host + "_p", pass).apply();
     }
 
     private String[] loadCreds(String host) {
