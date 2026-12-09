@@ -32,17 +32,19 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease
 
-      - name: Rename APK
-        run: cp $(find app/build/outputs/apk/ -name "*.apk" | head -1) infralink-tv-1.0.2.apk
+      - name: Find and rename APK
+        run: |
+          find app/build/outputs/apk/ -name "*.apk"
+          cp $(find app/build/outputs/apk/ -name "*.apk" | head -1) infralink-tv-1.0.3.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
-          name: "Infralink TV Android v1.0.2"
+          tag_name: v1.0.3
+          name: "Infralink TV Android v1.0.3 (Crosswalk)"
           body: |
-            ## Infralink TV Android v1.0.2
-            - Ajout indicateur de chargement
-            - Ajout page d'erreur avec bouton Réessayer
-            - Fix: écran noir au démarrage
-          files: infralink-tv-1.0.2.apk
+            ## Infralink TV Android v1.0.3
+            - Chromium 53 intégré via Crosswalk (compatible Android 4.4)
+            - Support Cloudflare et sites modernes
+            - APK ~60 MB (moteur navigateur inclus)
+          files: infralink-tv-1.0.3.apk

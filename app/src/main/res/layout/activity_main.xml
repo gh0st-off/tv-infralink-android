@@ -4,12 +4,11 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <WebView
-        android:id="@+id/webview"
+    <org.xwalk.core.XWalkView
+        android:id="@+id/xwalkview"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Indicateur de chargement -->
     <LinearLayout
         android:id="@+id/loading"
         android:layout_width="match_parent"
@@ -24,7 +23,6 @@
             android:indeterminate="true" />
 
         <TextView
-            android:id="@+id/loading_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Chargement..."
@@ -34,7 +32,6 @@
 
     </LinearLayout>
 
-    <!-- Écran d'erreur -->
     <LinearLayout
         android:id="@+id/error_view"
         android:layout_width="match_parent"
@@ -70,7 +67,6 @@
 
     </LinearLayout>
 
-    <!-- Splash screen -->
     <LinearLayout
         android:id="@+id/splash"
         android:layout_width="match_parent"
