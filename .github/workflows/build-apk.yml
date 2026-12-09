@@ -32,19 +32,16 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease
 
-      - name: Find and rename APK
-        run: |
-          find app/build/outputs/apk/ -name "*.apk"
-          cp $(find app/build/outputs/apk/ -name "*.apk" | head -1) infralink-tv-1.0.3.apk
+      - name: Rename APK
+        run: cp $(find app/build/outputs/apk/ -name "*.apk" | head -1) infralink-tv-1.0.4.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.3
-          name: "Infralink TV Android v1.0.3 (Crosswalk)"
+          tag_name: v1.0.4
+          name: "Infralink TV Android v1.0.4"
           body: |
-            ## Infralink TV Android v1.0.3
-            - Chromium 53 intégré via Crosswalk (compatible Android 4.4)
-            - Support Cloudflare et sites modernes
-            - APK ~60 MB (moteur navigateur inclus)
-          files: infralink-tv-1.0.3.apk
+            ## Infralink TV Android v1.0.4
+            - Bypass Cloudflare via User-Agent InfralinkTV-Android
+            - Compatible Android 4.4+ (SM-T560)
+          files: infralink-tv-1.0.4.apk
